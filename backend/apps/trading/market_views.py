@@ -26,6 +26,8 @@ from apps.exchanges.catalogue import (
     start_sync,
     sync_state,
 )
+from apps.exchanges.hyperliquid_markets import BY_SYMBOL as HL_MARKETS
+from apps.exchanges.hyperliquid_markets import RANK as HL_RANK
 from apps.exchanges.marketdata import (
     DEFAULT_LIMIT,
     INTERVALS,
@@ -262,10 +264,22 @@ def symbols(request):
             status=NO_CATALOGUE,
         )
 
-    # Busiest first: what a chart is opened on, with the long tail behind it.
+    # The admin's Hyperliquid list (Q43) carries the venue's exact spelling —
+    # ``xyz:XYZ100/USDC``, ``kPEPE/USDC`` — and the instrument's name, which the
+    # upper-cased platform symbol cannot, and heads the list in their order.
+    # Busiest first after it: what a chart is opened on, the long tail behind.
+    for row in merged.values():
+        listed = HL_MARKETS.get(row["symbol"])
+        if listed is not None:
+            row["display"] = f"{listed[0]}/{row['quote']}"
+            row["name"] = listed[1]
     ordered = sorted(
         merged.values(),
-        key=lambda row: (-D(row["volume_24h"] or "0"), row["symbol"]),
+        key=lambda row: (
+            HL_RANK.get(row["symbol"], len(HL_RANK)),
+            -D(row["volume_24h"] or "0"),
+            row["symbol"],
+        ),
     )
     return Response(
         {

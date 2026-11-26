@@ -33,7 +33,7 @@ const route = useRoute()
 // whatever the admin themselves chose. Driven from here rather than from the
 // page, so the transition happens with the navigation instead of a frame later.
 watch(
-  () => String(route.name ?? '').split('___')[0],
+  () => String(route.name ?? '').split('___')[0] ?? '',
   (name) => ui.syncToRoute(name),
   { immediate: true },
 )

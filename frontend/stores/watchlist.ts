@@ -99,7 +99,8 @@ export const useWatchlistStore = defineStore('watchlist', () => {
     const next = symbol.trim().toUpperCase()
     // Anything the exchanges quote is allowed, not only the curated picker
     // list — but a stray "btc " or "btc/usdt" would just render as a dead row.
-    if (!/^[A-Z0-9]{4,20}$/.test(next)) return false
+    // Same shape the order endpoint accepts, HIP-3 dex prefix included (Q43).
+    if (!/^(?:[A-Z]{1,10}:)?[A-Z0-9]{4,20}$/.test(next)) return false
     if (has(next) || isFull.value) return false
     stored.value = [...extras.value, next]
     load()

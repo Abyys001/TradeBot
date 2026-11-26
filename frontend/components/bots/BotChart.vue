@@ -37,6 +37,7 @@ import {
   LineSeries,
   createChart,
   createSeriesMarkers,
+  type ISeriesMarkersPluginApi,
   type IChartApi,
   type ISeriesApi,
   type Time,
@@ -71,7 +72,7 @@ const trades = ref<ChartTrade[]>([])
 let chart: IChartApi | null = null
 let candleSeries: ISeriesApi<'Candlestick'> | null = null
 let lines: ISeriesApi<'Line'>[] = []
-let markerLayer: ReturnType<typeof createSeriesMarkers> | null = null
+let markerLayer: ISeriesMarkersPluginApi<Time> | null = null
 let stopBars: (() => void) | null = null
 
 const PAGE = 400

@@ -95,7 +95,7 @@ export function useNavigation() {
   ])
 
   /** Locale-prefixed routes arrive as "accounts___fa"; the base name is enough. */
-  const current = computed(() => String(route.name ?? '').split('___')[0])
+  const current = computed(() => String(route.name ?? '').split('___')[0] ?? '')
 
   /**
    * A nested route belongs to its section: `/accounts/12` is still Accounts,

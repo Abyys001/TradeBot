@@ -33,5 +33,25 @@ export function exchangeLabel(slug: string): string {
  */
 export function splitSymbol(symbol: string): { base: string; quote: string } {
   const quote = ['USDC', 'USDT', 'USD'].find((q) => symbol.endsWith(q)) ?? ''
-  return { base: symbol.slice(0, symbol.length - quote.length), quote }
+  const base = symbol.slice(0, symbol.length - quote.length)
+  // A Hyperliquid HIP-3 dex prefix is always lower case on the venue
+  // (`xyz:XYZ100`), so it is restored here even before the catalogue, which
+  // carries the exact spelling, has answered (Q43).
+  const colon = base.indexOf(':')
+  return { base: colon > 0 ? base.slice(0, colon).toLowerCase() + base.slice(colon) : base, quote }
+}
+
+/**
+ * A pair as its venue writes it, from the catalogue's `display` when there is
+ * one (`kPEPE/USDC`, `xyz:XYZ100/USDC`), else split from the platform symbol.
+ */
+export function pairParts(
+  symbol: string,
+  display?: string,
+): { base: string; quote: string } {
+  if (display) {
+    const slash = display.lastIndexOf('/')
+    if (slash > 0) return { base: display.slice(0, slash), quote: display.slice(slash + 1) }
+  }
+  return splitSymbol(symbol)
 }

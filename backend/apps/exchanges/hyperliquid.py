@@ -16,6 +16,13 @@ Two decisions worth stating:
 2. **Queries use the master address, actions use the agent key.** Querying the
    agent address returns empty results; that pitfall is called out in the docs
    and is why ``wallet_address`` is a separate stored field.
+
+And one scope note (Q43): besides the validator-operated perps, this adapter
+trades the HIP-3 **builder dexes** named in ``hyperliquid_markets`` — coins
+spelled ``xyz:XYZ100``. Each such dex is its own clearinghouse, so its position,
+orders, mids and balance are read with that dex named; sizing reads that dex's
+own balance; and its leverage is always set **isolated**. Signing, the Q11
+permission report and nothing else about credentials changed.
 """
 
 from __future__ import annotations
@@ -45,6 +52,7 @@ from apps.exchanges.base import (
     SLTPState,
     SymbolRules,
 )
+from apps.exchanges.hyperliquid_markets import BUILDER_DEXES, dex_of
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +112,11 @@ class HyperliquidAdapter(ExchangeAdapter):
         self._key = agent_private_key
         self._exchange: Any = None
         self._info: Any = None
+        #: Asset metadata keyed by the venue's exact coin name, every dex.
         self._meta: dict[str, dict] = {}
+        #: ``{UPPERCASE: exact coin}`` — the platform upper-cases symbols, the
+        #: venue is case-sensitive (``kPEPE``, ``xyz:XYZ100``).
+        self._names: dict[str, str] = {}
         #: Serialises the one-time SDK construction. A leg opens with three
         #: concurrent calls (balance, rules, leverage), so without this a cold
         #: adapter builds the SDK three times over and downloads the asset
@@ -146,8 +158,18 @@ class HyperliquidAdapter(ExchangeAdapter):
         spot_meta = api.post("/info", {"type": "spotMeta"})
         meta = api.post("/info", {"type": "meta"})
 
-        # positional args: (base_url, skip_ws, meta, spot_meta)
-        self._info = Info(self._url, True, meta, spot_meta, timeout=timeout)
+        # positional args: (base_url, skip_ws, meta, spot_meta, perp_dexs).
+        # Naming the builder dexes is what maps ``xyz:XYZ100`` to its asset id
+        # (100000 + dex index * 10000 + position); it costs one ``perpDexs`` and
+        # one ``meta`` per dex. A builder dex that cannot be read must not make
+        # the main dex untradeable, so it falls back to the main dex alone.
+        try:
+            self._info = Info(
+                self._url, True, meta, spot_meta, ["", *BUILDER_DEXES], timeout=timeout
+            )
+        except Exception as exc:  # noqa: BLE001 - SDK raises bare exceptions
+            logger.warning("hyperliquid: builder dexes unavailable, main dex only: %s", exc)
+            self._info = Info(self._url, True, meta, spot_meta, timeout=timeout)
         self._exchange = Exchange(
             wallet=wallet,
             base_url=self._url,
@@ -156,6 +178,9 @@ class HyperliquidAdapter(ExchangeAdapter):
             account_address=self.account_address,
             timeout=timeout,
         )
+        # Exchange built its own Info from ``meta`` alone, which cannot name a
+        # builder-dex asset. Share the one that can, rather than fetch again.
+        self._exchange.info = self._info
 
     async def _ensure_built(self) -> None:
         """Build the SDK once, however many callers arrive at the same moment."""
@@ -304,13 +329,45 @@ class HyperliquidAdapter(ExchangeAdapter):
         digest = hashlib.blake2b(client_order_id.encode(), digest_size=16).digest()
         return Cloid.from_int(int.from_bytes(digest, "big"))
 
-    def _coin(self, symbol: str) -> str:
-        """BTCUSDT -> BTC. Hyperliquid perps are named by base asset alone."""
+    @staticmethod
+    def _base(symbol: str) -> str:
+        """BTCUSDT -> BTC, XYZ:XYZ100USDC -> XYZ:XYZ100 — upper-case, unresolved."""
         upper = symbol.upper()
         for quote in ("USDT", "USDC", "USD"):
             if upper.endswith(quote):
                 return upper[: -len(quote)]
         return upper
+
+    async def _coin(self, symbol: str) -> str:
+        """The coin exactly as the venue spells it: ``kPEPE``, ``xyz:XYZ100``.
+
+        The platform upper-cases every symbol and Hyperliquid is case-sensitive,
+        so the name is *resolved* from the universe rather than derived — a
+        derived ``KPEPE`` is an unknown coin to the exchange, which is what
+        every order on the 1000x perps used to be. Binance's ``1000PEPE`` maps
+        to ``kPEPE`` as in ``public_sources.hyperliquid_coin``. A metadata read
+        that fails falls back to the derived name, which is right for every
+        main-dex perp but the k-prefixed ones.
+        """
+        if not self._names:
+            try:
+                await self._load_meta()
+            except AdapterError as exc:
+                logger.warning("hyperliquid: coin names unavailable: %s", exc)
+        base = self._base(symbol)
+        exact = self._names.get(base)
+        if exact is None and base.startswith("1000"):
+            exact = self._names.get(f"K{base[4:]}")
+        return exact or base
+
+    @staticmethod
+    def _dex(coin: str) -> tuple[str, ...]:
+        """The trailing ``dex`` argument for a per-clearinghouse read.
+
+        Empty for the main dex, so those calls are byte-for-byte what they were.
+        """
+        dex = dex_of(coin)
+        return (dex,) if dex else ()
 
     # --- interface ---------------------------------------------------------
 
@@ -355,15 +412,43 @@ class HyperliquidAdapter(ExchangeAdapter):
             total=D(str(summary.get("accountValue", "0"))),
         )
 
+    async def get_trading_balance(self, symbol: str) -> Balance:
+        """Sizing's balance: a builder-dex coin is margined by that dex alone (Q43).
+
+        In standard account mode each HIP-3 dex is a separate clearinghouse, so
+        the main dex's withdrawable USDC cannot fund an ``xyz:`` order. Reading
+        it would size every leg off money the order cannot reach. An account
+        with nothing on the dex sizes to zero and is skipped by §5, with the
+        usual notification; the platform never moves funds between dexes.
+        """
+        coin = await self._coin(symbol)
+        if not dex_of(coin):
+            return await self.get_balance()
+        state = await self._call("user_state", self.account_address, *self._dex(coin))
+        summary = state.get("marginSummary", {})
+        return Balance(
+            asset="USDT",
+            available=D(str(state.get("withdrawable", "0"))),
+            total=D(str(summary.get("accountValue", "0"))),
+        )
+
     async def _load_meta(self) -> None:
-        meta = await self._call("meta")
-        for entry in meta.get("universe", []):
-            self._meta[entry["name"]] = entry
+        """Every dex's universe. A builder dex that fails is skipped, not fatal."""
+        universes = [(await self._call("meta")).get("universe", [])]
+        for dex in BUILDER_DEXES:
+            try:
+                universes.append((await self._call("meta", dex=dex)).get("universe", []))
+            except AdapterError as exc:
+                logger.warning("hyperliquid: builder dex %r meta unavailable: %s", dex, exc)
+        for universe in universes:
+            for entry in universe:
+                self._meta[entry["name"]] = entry
+                self._names[str(entry["name"]).upper()] = entry["name"]
 
     async def get_symbol_rules(self, symbol: str, market: MarketType) -> SymbolRules:
         if market is MarketType.SPOT:
             raise NotSupported("hyperliquid: this adapter covers perpetuals only")
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
         if not self._meta:
             await self._load_meta()
         entry = self._meta.get(coin)
@@ -384,14 +469,18 @@ class HyperliquidAdapter(ExchangeAdapter):
         )
 
     async def get_mark_price(self, symbol: str) -> Decimal:
-        mids = await self._call("all_mids")
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
+        mids = await self._call("all_mids", *self._dex(coin))
         if coin not in mids:
             raise AdapterError(f"hyperliquid: no mid price for {coin}")
         return D(str(mids[coin]))
 
     async def set_leverage(self, symbol: str, leverage: int) -> None:
-        await self._call("update_leverage", leverage, self._coin(symbol), True)
+        # Cross on the main dex as before; isolated on every builder dex (Q43) —
+        # many HIP-3 assets refuse cross, and one mode for all of them keeps the
+        # §4 "identical on every account" rule true per market.
+        coin = await self._coin(symbol)
+        await self._call("update_leverage", leverage, coin, not dex_of(coin))
 
     async def place_order(
         self,
@@ -407,7 +496,7 @@ class HyperliquidAdapter(ExchangeAdapter):
         reduce_only: bool = False,
         client_order_id: str | None = None,
     ) -> OrderResult:
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
         rules = await self.get_symbol_rules(symbol, market)
         size = floor_to_step(qty, rules.qty_step)
         if size <= 0:
@@ -574,8 +663,8 @@ class HyperliquidAdapter(ExchangeAdapter):
         has not been placed and has nothing to cancel — cancelling the parent is
         what removes it, and that is the entry, not the protection.
         """
-        coin = self._coin(symbol)
-        orders = await self._call("frontend_open_orders", self.account_address)
+        coin = await self._coin(symbol)
+        orders = await self._call("frontend_open_orders", self.account_address, *self._dex(coin))
         return [
             str(order["oid"])
             for order in orders or []
@@ -610,8 +699,8 @@ class HyperliquidAdapter(ExchangeAdapter):
         was closed — with the stop and target sitting on the exchange the whole
         time.
         """
-        coin = self._coin(symbol)
-        orders = await self._call("frontend_open_orders", self.account_address)
+        coin = await self._coin(symbol)
+        orders = await self._call("frontend_open_orders", self.account_address, *self._dex(coin))
         stop_loss = take_profit = None
         for order in self._flatten(orders):
             if order.get("coin") != coin or not order.get("isTrigger"):
@@ -682,7 +771,7 @@ class HyperliquidAdapter(ExchangeAdapter):
         """
         if not order_ids:
             return
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
         try:
             await self._call(
                 "bulk_cancel", [{"coin": coin, "oid": int(order_id)} for order_id in order_ids]
@@ -717,7 +806,7 @@ class HyperliquidAdapter(ExchangeAdapter):
         ``positionTpsl`` also ties the pair to the position rather than to a
         fixed size, so the two cannot drift apart from what is actually held.
         """
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
         # Neither read depends on the other, and this runs inside the §4 per-leg
         # deadline with a signed L1 action still to come — a serial pair here was
         # a whole round trip out of the budget for nothing. A ``position`` the
@@ -758,8 +847,8 @@ class HyperliquidAdapter(ExchangeAdapter):
         return self._round_price(price * (D("1.05") if is_buy else D("0.95")), rules)
 
     async def get_position(self, symbol: str) -> Position | None:
-        coin = self._coin(symbol)
-        state = await self._call("user_state", self.account_address)
+        coin = await self._coin(symbol)
+        state = await self._call("user_state", self.account_address, *self._dex(coin))
         for entry in state.get("assetPositions", []):
             position = entry.get("position", {})
             if position.get("coin") != coin:
@@ -793,7 +882,7 @@ class HyperliquidAdapter(ExchangeAdapter):
         and averaging its price into the exit would move the exit toward the
         entry.
         """
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
         start_ms = int(since.timestamp() * 1000)
         fills = await self._call("user_fills_by_time", self.account_address, start_ms)
         if not isinstance(fills, list):
@@ -837,7 +926,7 @@ class HyperliquidAdapter(ExchangeAdapter):
             raise AdapterError(
                 f"hyperliquid: no open position to close on {symbol}", code="no_position"
             )
-        coin = self._coin(symbol)
+        coin = await self._coin(symbol)
         rules = await self.get_symbol_rules(symbol, MarketType.FUTURES)
         # Exit direction: opposite of the position side.
         is_buy = position.side is Side.SHORT

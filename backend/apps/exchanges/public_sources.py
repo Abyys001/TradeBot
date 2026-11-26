@@ -13,9 +13,11 @@ Hyperliquid docs server, never from memory.
 
 from __future__ import annotations
 
+import logging
 import time
 from decimal import Decimal
 
+import httpx
 from django.core.cache import cache
 
 from apps.core.money import D
@@ -30,6 +32,9 @@ from apps.exchanges.feed_base import (
     Ticker,
     split_pair,
 )
+from apps.exchanges.hyperliquid_markets import BUILDER_DEXES, dex_of
+
+logger = logging.getLogger(__name__)
 
 
 def _now_s() -> int:
@@ -786,6 +791,8 @@ class LbankPublicSource(HttpSource):
 HL_NAMES_KEY = "md:hl:names"
 #: Listings change at human speed; a chart tick must not pay to ask.
 HL_NAMES_TTL = 600
+#: How long a name map missing a builder dex is kept before that dex is retried.
+HL_BUILDER_RETRY_TTL = 30
 
 #: Binance and Bybit write the same 1000x perps ``1000SHIB``, and the picker
 #: offers whatever the connected catalogues list. ``k`` is Hyperliquid's
@@ -848,22 +855,43 @@ class HyperliquidPublicSource(HttpSource):
     _CTX_KEY = "md:hl:ctxs"
     _CTX_TTL = 3
 
+    #: The validator-operated dex first, then every HIP-3 builder dex the
+    #: market list names (Q43). Each is a separate ``meta`` universe; a coin on
+    #: a builder dex is spelled with its prefix (``xyz:XYZ100``) in all of them.
+    _DEXES: tuple[str, ...] = ("", *BUILDER_DEXES)
+
     def _names(self) -> dict[str, str]:
-        """The perp universe as ``{UPPERCASE: the venue's own spelling}``."""
+        """Every dex's perp universe as ``{UPPERCASE: the venue's own spelling}``."""
         cached = cache.get(HL_NAMES_KEY)
         if cached is not None:
             return cached
-        payload = self._info({"type": "meta"})
-        universe = payload.get("universe") if isinstance(payload, dict) else None
-        if not isinstance(universe, list):
-            raise MarketDataError("hyperliquid: unexpected meta shape")
-        names = {
-            str(asset["name"]).upper(): str(asset["name"])
-            for asset in universe
-            if isinstance(asset, dict) and asset.get("name")
-        }
+        names: dict[str, str] = {}
+        ttl = HL_NAMES_TTL
+        for dex in self._DEXES:
+            body = {"type": "meta", "dex": dex} if dex else {"type": "meta"}
+            try:
+                payload = self._info(body)
+            except (MarketDataError, httpx.HTTPError):
+                if not dex:
+                    raise
+                # A builder dex that cannot answer is its own markets missing,
+                # never the venue down: BTC must not lose its name over xyz.
+                # Remembered briefly so the dex is asked again soon.
+                logger.warning("hyperliquid: builder dex %r meta unavailable", dex)
+                ttl = HL_BUILDER_RETRY_TTL
+                continue
+            universe = payload.get("universe") if isinstance(payload, dict) else None
+            if not isinstance(universe, list):
+                raise MarketDataError(f"hyperliquid: unexpected meta shape (dex {dex!r})")
+            names.update(
+                {
+                    str(asset["name"]).upper(): str(asset["name"])
+                    for asset in universe
+                    if isinstance(asset, dict) and asset.get("name")
+                }
+            )
         if names:
-            cache.set(HL_NAMES_KEY, names, HL_NAMES_TTL)
+            cache.set(HL_NAMES_KEY, names, ttl)
         return names
 
     def _coin(self, symbol: str) -> str:
@@ -912,14 +940,21 @@ class HyperliquidPublicSource(HttpSource):
             if isinstance(row, dict) and "t" in row
         ]
 
-    def _contexts(self) -> list[tuple[dict, dict]]:
-        payload = cache.get(self._CTX_KEY)
+    def _contexts(self, dex: str = "") -> list[tuple[dict, dict]]:
+        """One dex's universe paired with its live contexts, cached per dex.
+
+        Per dex rather than all at once: a quote on ``BTC`` must not pay for
+        the builder dexes' payloads too.
+        """
+        key = f"{self._CTX_KEY}:{dex}" if dex else self._CTX_KEY
+        payload = cache.get(key)
         if payload is None:
-            payload = self._info({"type": "metaAndAssetCtxs"})
+            body = {"type": "metaAndAssetCtxs", "dex": dex} if dex else {"type": "metaAndAssetCtxs"}
+            payload = self._info(body)
             if isinstance(payload, list) and len(payload) >= 2:
-                cache.set(self._CTX_KEY, payload[:2], self._CTX_TTL)
+                cache.set(key, payload[:2], self._CTX_TTL)
         if not isinstance(payload, list) or len(payload) < 2:
-            raise MarketDataError("hyperliquid: unexpected meta shape")
+            raise MarketDataError(f"hyperliquid: unexpected meta shape (dex {dex!r})")
         universe = (payload[0] or {}).get("universe") or []
         contexts = payload[1] or []
         return [
@@ -930,7 +965,7 @@ class HyperliquidPublicSource(HttpSource):
 
     def ticker(self, *, symbol, market):
         coin = self._coin(symbol)
-        for asset, context in self._contexts():
+        for asset, context in self._contexts(dex_of(coin)):
             if str(asset.get("name", "")).upper() != coin.upper():
                 continue
             mark = D(str(context.get("markPx") or context.get("midPx") or "0"))
@@ -949,7 +984,15 @@ class HyperliquidPublicSource(HttpSource):
         if market is MarketType.SPOT:
             raise SymbolNotListed("hyperliquid: this feed covers perpetuals only")
         out: list[SymbolInfo] = []
-        for asset, context in self._contexts():
+        rows = list(self._contexts())
+        for dex in BUILDER_DEXES:
+            try:
+                rows.extend(self._contexts(dex))
+            except (MarketDataError, httpx.HTTPError):
+                # Same rule as ``_names``: one builder dex's outage drops its
+                # own listings from this sync, and nothing else.
+                logger.warning("hyperliquid: builder dex %r listing unavailable", dex)
+        for asset, context in rows:
             if asset.get("isDelisted"):
                 continue
             # The venue's own spelling is kept in ``native`` — that field is

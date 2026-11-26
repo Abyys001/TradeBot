@@ -28,6 +28,7 @@ from apps.core.money import D
 from apps.exchanges import marketdata
 from apps.exchanges.base import MarketType
 from apps.exchanges.catalogue import HistoryRequest, HistoryRequestStatus
+from apps.exchanges.hyperliquid_markets import BUILDER_DEXES
 from apps.exchanges.marketdata import (
     BinancePublicSource,
     BybitPublicSource,
@@ -37,6 +38,7 @@ from apps.exchanges.marketdata import (
     get_ticker,
     provider_latency,
 )
+from apps.exchanges.public_sources import HyperliquidPublicSource
 from apps.trading.models import StoredCandle, Trade, TradeLeg, TradeStatus
 
 KEY = Fernet.generate_key().decode()
@@ -939,8 +941,10 @@ def test_a_watchlist_refresh_downloads_the_hyperliquid_universe_once(monkeypatch
     posts = []
 
     def fake_post(self, url, body):
-        posts.append(body["type"])
+        posts.append((body["type"], body.get("dex", "")))
         marketdata.record_rtt(self.name, 10.0)
+        if body.get("dex"):
+            return {"universe": []}
         if body["type"] == "meta":
             return {"universe": [{"name": "BTC"}, {"name": "ETH"}]}
         return [
@@ -956,9 +960,11 @@ def test_a_watchlist_refresh_downloads_the_hyperliquid_universe_once(monkeypatch
     assert btc["price"] == "100"
     assert eth["price"] == "10"
     # `meta` is the name map (which spelling of the coin this venue answers to),
-    # cached for ten minutes; the universe itself is the quote. Both are shared
-    # across symbols, which is the point: two quotes, not four downloads.
-    assert posts == ["meta", "metaAndAssetCtxs"]
+    # one per dex and cached for ten minutes; the universe itself is the quote,
+    # and only the main dex's is downloaded for a main-dex pair. Both are shared
+    # across symbols, which is the point: two quotes, not a download each.
+    assert posts == [("meta", ""), *(("meta", dex) for dex in BUILDER_DEXES),
+                     ("metaAndAssetCtxs", "")]
 
 
 @pytest.mark.django_db
@@ -992,6 +998,62 @@ def test_hyperliquid_is_asked_for_the_coin_name_it_actually_answers_to(monkeypat
         get_candles(symbol="1000SHIBUSDT", interval="1m", market=MarketType.FUTURES, limit=5)
 
     assert asked == ["kSHIB", "kSHIB"]
+
+
+@pytest.mark.django_db
+def test_a_builder_dex_market_is_quoted_and_charted_under_its_own_name(monkeypatch):
+    """Q43: ``XYZ:XYZ100USDC`` is ``xyz:XYZ100`` on the wire, from the xyz dex.
+
+    The platform symbol is upper-cased like every other pair, so the dex prefix
+    and the coin's casing are resolved from that dex's universe — and the quote
+    comes from that dex's contexts, not the main dex's.
+    """
+    asked = []
+
+    def fake_post(self, url, body):
+        marketdata.record_rtt(self.name, 10.0)
+        dex = body.get("dex", "")
+        universe = {"": [{"name": "BTC"}], "xyz": [{"name": "xyz:XYZ100"}]}.get(dex, [])
+        if body["type"] == "meta":
+            return {"universe": universe}
+        if body["type"] == "metaAndAssetCtxs":
+            asked.append(("ctx", dex))
+            return [{"universe": universe}, [{"markPx": "25451", "prevDayPx": "25000"}]]
+        asked.append(("candles", body["req"]["coin"]))
+        base = 1700000000000
+        return [
+            {"t": base + i * 60000, "o": "1", "h": "1", "l": "1", "c": "1", "v": "1"}
+            for i in range(5)
+        ]
+
+    monkeypatch.setattr(marketdata.HttpSource, "_post", fake_post)
+    with override_settings(MARKET_DATA={"ENABLED": True, "PROVIDERS": ["hyperliquid"]}):
+        quote = get_ticker(symbol="XYZ:XYZ100USDC", market=MarketType.FUTURES)
+        get_candles(symbol="XYZ:XYZ100USDC", interval="1m", market=MarketType.FUTURES, limit=5)
+
+    assert quote["price"] == "25451"
+    assert asked == [("ctx", "xyz"), ("candles", "xyz:XYZ100")]
+
+
+@pytest.mark.django_db
+def test_a_builder_dex_that_cannot_answer_does_not_take_the_main_dex_down(monkeypatch):
+    """One HIP-3 dex failing loses that dex's markets, never BTC's price."""
+
+    def fake_post(self, url, body):
+        marketdata.record_rtt(self.name, 10.0)
+        if body.get("dex"):
+            raise MarketDataError("hyperliquid: HTTP 500")
+        if body["type"] == "meta":
+            return {"universe": [{"name": "BTC"}]}
+        return [{"universe": [{"name": "BTC"}]}, [{"markPx": "100", "prevDayPx": "99"}]]
+
+    monkeypatch.setattr(marketdata.HttpSource, "_post", fake_post)
+    with override_settings(MARKET_DATA={"ENABLED": True, "PROVIDERS": ["hyperliquid"]}):
+        quote = get_ticker(symbol="BTCUSDC", market=MarketType.FUTURES)
+    assert quote["price"] == "100"
+
+    listed = HyperliquidPublicSource().symbols(market=MarketType.FUTURES)
+    assert [row.native for row in listed] == ["BTC"]
 
 
 @pytest.mark.django_db

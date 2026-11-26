@@ -148,6 +148,7 @@ async function copy(text: string) {
               </p>
             </div>
             <UiSwitch
+              label=""
               :model-value="source.enabled"
               :disabled="signals.saving === `update:${source.id}`"
               @update:model-value="toggle(source, $event)"

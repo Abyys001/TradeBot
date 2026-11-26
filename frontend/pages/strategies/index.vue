@@ -151,7 +151,7 @@ async function load() {
     strategies.value = await api.strategies()
     if (strategies.value.length) {
       const again = strategies.value.find((row) => row.id === selected.value?.id)
-      choose(again ?? strategies.value[0])
+      choose(again ?? strategies.value[0]!)
     }
   } catch (e: any) {
     error.value = errorMessage(e)
@@ -268,7 +268,7 @@ async function remove() {
     selected.value = null
     source.value = ''
     validation.value = null
-    if (strategies.value.length) choose(strategies.value[0])
+    if (strategies.value.length) choose(strategies.value[0]!)
   } catch (e: any) {
     // 409 = bots still point at a version of this strategy. The detail names them.
     confirmingDelete.value = false

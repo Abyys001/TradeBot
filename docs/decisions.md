@@ -1683,3 +1683,64 @@ Overview / Settings / Strategy; the journal and routed-order activity moved to
 
 `backend/tests/test_services.py`, `test_accounts_api.py`, `test_account_access.py`,
 `test_bot_api.py`, `test_bot_stop_all.py`.
+
+## Q43. Hyperliquid's full market list, HIP-3 dexes included ✅ Resolved names, per-dex reads, isolated margin
+
+**The question.** The admin asked for 300 Hyperliquid markets in the market
+list, under their exact names, tradeable through the existing order path.
+About half are HIP-3 **builder-dex** perps (`xyz:XYZ100`, `xyz:GOLD`,
+`para:UNITREE`), and six are the case-sensitive 1000x perps (`kPEPE`,
+`kSHIB`, `kBONK`, `kLUNC`, `kNEIRO`, `kFLOKI`).
+
+**What stood in the way.** CLAUDE.md said *do not modify the Hyperliquid
+adapter*, and trading these needs it: a builder dex is its own clearinghouse,
+with its own asset ids (100000 + dex index × 10000 + position), balance,
+positions, mids and open orders. And the adapter upper-cased every coin, so an
+order on `KPEPEUSDC` went out as `KPEPE` — a coin the exchange does not list.
+The chart side already resolved `kSHIB`; the order side never had.
+
+**The answer** (admin, 2026-11-26):
+
+- **The adapter may change, scoped:** coin names, asset ids and per-dex reads.
+  Signing, the Q11 permission report and credential expiry are untouched.
+- **Sizing reads that dex's own balance.** In standard account mode the main
+  dex's USDC cannot fund an `xyz:` order. An account with nothing on the dex
+  sizes to zero and is skipped by §5 with the usual notice. The platform never
+  moves funds between dexes.
+- **Builder-dex leverage is always isolated.** Many HIP-3 assets refuse cross,
+  and one mode for all of them keeps §4's "identical on every account" true.
+  Main-dex perps stay cross, as before.
+
+**Where it lives.**
+
+- `apps/exchanges/hyperliquid_markets.py` — the list, `(coin, label)` in the
+  admin's order. `BUILDER_DEXES` is derived from it, so a market on a new dex
+  is one row. The platform symbol is the coin upper-cased plus `USDC`
+  (`XYZ:XYZ100USDC`), the canonical form every other pair has.
+- `hyperliquid.py` — `_coin` resolves the venue's spelling from every dex's
+  universe (`KPEPEUSDC` and `1000PEPEUSDT` → `kPEPE`); per-dex `user_state`,
+  `all_mids` and `frontend_open_orders`; `update_leverage(..., is_cross=False)`
+  on builder dexes; `get_trading_balance(symbol)`. The SDK `Info` is built
+  with the builder dexes named and shared with `Exchange`; if a builder dex
+  cannot be read, the main dex still trades.
+- `ExchangeAdapter.get_trading_balance(symbol)` — the balance sizing reads,
+  defaulting to `get_balance()`; `executor._open_one` calls it. The other
+  seven adapters are unchanged.
+- `public_sources.HyperliquidPublicSource` — names, quotes and listings across
+  every dex, with a builder dex's outage dropping only its own markets.
+- `trading/order_views._SYMBOL` and the panel's watchlist accept an optional
+  `DEX:` prefix; `streamhub.room_key` swaps the colon, which a Channels group
+  name may not carry.
+- `/trading/market/symbols/` returns `display` (`xyz:XYZ100/USDC`) and `name`
+  for the listed markets and puts them first, in the admin's order. The panel's
+  two pickers now share `useSymbolSearch` and `UiSymbolOption`, and match a
+  query against the name too ("nasdaq" finds `xyz:XYZ100`).
+
+**Not proven.** As with every adapter here, this is checked against mocked
+transports only. Run an `xyz:` market on testnet before real capital: the
+asset-id offset comes from the SDK's reading of `perpDexs`, and accounts in
+unified or portfolio-margin mode report per-dex balances the docs call "not
+meaningful".
+
+`backend/tests/test_hyperliquid_markets.py`, `test_adapters.py` (`_DexSdk`),
+`test_marketdata.py`, `test_streamhub.py`.

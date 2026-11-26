@@ -230,6 +230,11 @@ class HyperliquidPublicStream(PublicStream):
         """
         pair = split_pair(symbol)
         base = pair[0] if pair else symbol.upper()
+        # A HIP-3 dex prefix is always lower case on the venue (Q43), so the
+        # uncached guess restores it rather than subscribe to ``XYZ:XYZ100``.
+        dex, sep, coin = base.partition(":")
+        if sep:
+            base = f"{dex.lower()}:{coin}"
         return hyperliquid_coin(symbol, cache.get(HL_NAMES_KEY) or {}) or base
 
     def subscription(self, *, symbol, interval, market):

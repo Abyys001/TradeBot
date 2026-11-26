@@ -130,7 +130,7 @@ const beforeConnection = computed(
 watch(open, (isOpen) => {
   if (!isOpen) return
   error.value = ''
-  if (!from.value && !to.value) apply(PRESETS[1])
+  if (!from.value && !to.value) apply(PRESETS[1]!)
 })
 
 async function download() {

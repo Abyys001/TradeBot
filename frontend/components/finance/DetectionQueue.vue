@@ -193,7 +193,7 @@ function openDismiss(row: DetectedMovement) {
         </p>
 
         <UiField :label="t('finance.detect.question')">
-          <UiSegmented v-model="answers[row.id]" :options="options(row)" :block="true" />
+          <UiSegmented v-model="answers[row.id]!" :options="options(row)" :block="true" />
         </UiField>
 
         <p v-if="answers[row.id] === 'trade'" class="text-[0.7rem] text-ink-muted">

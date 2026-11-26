@@ -8,7 +8,6 @@
  * the badge says so and the number greys out, in the same line as the price
  * rather than in a tooltip somewhere.
  */
-import { PINNED_SYMBOLS } from '~/stores/market'
 import { INTERVALS } from '~/stores/market'
 const { t } = useI18n()
 const market = useMarketStore()
@@ -21,19 +20,10 @@ const query = ref('')
 
 const intervals: readonly Interval[] = INTERVALS
 
-const matches = computed(() => {
-  const needle = query.value.trim().toUpperCase()
-  const known = new Map(market.symbols.map((s) => [s.symbol, s]))
-  const hit = (s: SymbolInfo) => !needle || s.symbol.includes(needle) || s.base.includes(needle)
-  // The pins are the platform's list, not the venue's: they head the picker in
-  // their canonical order whether or not the catalogue has answered yet, so a
-  // slow or partial `/symbols/` cannot make one of them vanish.
-  const pinned = PINNED_SYMBOLS.map(
-    (symbol) => known.get(symbol) ?? { symbol, ...splitSymbol(symbol) },
-  ).filter(hit)
-  const rest = market.symbols.filter((s) => !PINNED_SYMBOLS.includes(s.symbol) && hit(s))
-  return { pinned, rest }
-})
+// The pins head the list whether or not the catalogue has answered, so a slow
+// or partial `/symbols/` cannot make one of them vanish (useSymbolSearch).
+const { options: matches } = useSymbolSearch(query)
+const current = computed(() => market.pairOf(market.symbol))
 
 /** Direction of the last price move, for the flash on the number. */
 const direction = ref<'up' | 'down' | null>(null)
@@ -116,7 +106,9 @@ async function submitQuery() {
         :aria-expanded="picking"
         @click="picking = !picking"
       >
-        <span class="num text-sm font-semibold truncate">{{ market.symbol }}</span>
+        <span class="num text-sm font-semibold truncate">
+          {{ current.base }}<span v-if="current.quote" class="text-ink-faint">/{{ current.quote }}</span>
+        </span>
         <UiIcon name="chevronDown" :size="14" class="text-ink-faint shrink-0" />
       </button>
 
@@ -137,33 +129,13 @@ async function submitQuery() {
           @keyup.enter="submitQuery"
         />
         <ul class="mt-1.5">
-          <template v-for="option in matches.pinned" :key="option.symbol">
-            <li>
-              <button
-                class="w-full text-start px-2 py-1.5 rounded-md text-xs hover:bg-raised
-                       flex items-center gap-2"
-                :class="option.symbol === market.symbol ? 'text-brand' : ''"
-                @click="choose(option.symbol)"
-              >
-                <span class="num font-medium">{{ option.base }}</span>
-                <span class="text-ink-faint">{{ option.quote }}</span>
-              </button>
-            </li>
-          </template>
+          <li v-for="option in matches.pinned" :key="`p-${option.symbol}`">
+            <UiSymbolOption :option="option" :active="option.symbol === market.symbol" @choose="choose" />
+          </li>
           <li v-if="matches.pinned.length && matches.rest.length" class="my-1 border-t border-line" />
-          <template v-for="option in matches.rest" :key="option.symbol">
-            <li>
-              <button
-                class="w-full text-start px-2 py-1.5 rounded-md text-xs hover:bg-raised
-                       flex items-center gap-2"
-                :class="option.symbol === market.symbol ? 'text-brand' : ''"
-                @click="choose(option.symbol)"
-              >
-                <span class="num font-medium">{{ option.base }}</span>
-                <span class="text-ink-faint">{{ option.quote }}</span>
-              </button>
-            </li>
-          </template>
+          <li v-for="option in matches.rest" :key="option.symbol">
+            <UiSymbolOption :option="option" :active="option.symbol === market.symbol" @choose="choose" />
+          </li>
           <li v-if="!matches.pinned.length && !matches.rest.length" class="px-2 py-2 text-xs text-ink-muted">
             {{ t('terminal.pressEnterToUse', { symbol: query.toUpperCase() }) }}
           </li>

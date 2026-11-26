@@ -93,7 +93,7 @@ export function useFormat() {
       [86400, 'time.days'],
     ]
     for (let i = units.length - 1; i >= 0; i--) {
-      const [size, key] = units[i]
+      const [size, key] = units[i]!
       if (seconds >= size) return t(key, { n: Math.floor(seconds / size) })
     }
     return t('time.justNow')

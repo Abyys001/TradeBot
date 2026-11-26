@@ -231,16 +231,16 @@ function fromLocalDateTime(field: PineInput, raw: string) {
                 <span v-for="field in row" :key="field.name" class="text-sm">
                   {{ field.title }}
                 </span>
-                <UiBadge :tone="CATEGORY_TONE[row[0].category] ?? 'neutral'">
-                  {{ categoryLabel(row[0].category) }}
+                <UiBadge :tone="CATEGORY_TONE[row[0]!.category] ?? 'neutral'">
+                  {{ categoryLabel(row[0]!.category) }}
                 </UiBadge>
                 <UiBadge v-if="row.some((field) => source(field) === 'panel')" tone="brand">
                   {{ t('bots.inputs.source.panel') }}
                 </UiBadge>
               </div>
 
-              <p v-if="row[0].tooltip" class="text-xs text-ink-muted leading-relaxed">
-                {{ row[0].tooltip }}
+              <p v-if="row[0]!.tooltip" class="text-xs text-ink-muted leading-relaxed">
+                {{ row[0]!.tooltip }}
               </p>
               <p
                 v-if="row.some((field) => field.depends_on.length)"

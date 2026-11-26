@@ -10,7 +10,7 @@ const PUBLIC_ROUTES = ['index', 'login', 'risk']
 
 function routeName(name: unknown): string {
   // Locale-prefixed routes arrive as "accounts___fa"; the base name is enough.
-  return String(name ?? '').split('___')[0]
+  return String(name ?? '').split('___')[0] ?? ''
 }
 
 export default defineNuxtRouteMiddleware(async (to) => {

@@ -1662,9 +1662,12 @@ class _StubSdk:
         self._state = state
         self.calls: list[tuple] = []
 
-    def user_state(self, address: str) -> dict:
-        self.calls.append(("user_state", address))
+    def user_state(self, address: str, *dex: str) -> dict:
+        self.calls.append(("user_state", address, *dex))
         return self._state
+
+    def meta(self, dex: str = "") -> dict:
+        return {"universe": [] if dex else [{"name": "BTC", "szDecimals": 3, "maxLeverage": 40}]}
 
     def user_fills_by_time(self, address: str, start_time: int) -> list:
         self.calls.append(("user_fills_by_time", address, start_time))
@@ -1796,9 +1799,6 @@ class _TpslSdk(_StubSdk):
         self.orders: list[tuple] = []
         self.bulk: list[tuple] = []
         self.cancels: list[list] = []
-
-    def meta(self) -> dict:
-        return {"universe": [{"name": "BTC", "szDecimals": 3, "maxLeverage": 40}]}
 
     def order(self, *args) -> dict:
         self.orders.append(args)
@@ -2210,3 +2210,115 @@ async def test_hyperliquid_does_not_re_read_a_position_the_caller_already_has():
 
     assert stub.bulk, "the protection still goes out"
     assert not [call for call in stub.calls if call[0] == "user_state"]
+
+
+# --- Hyperliquid: HIP-3 builder dexes and case-sensitive coins (Q43) ---------
+
+
+class _DexSdk:
+    """Two clearinghouses: the main dex and ``xyz``, each answering for itself."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.bulk: list[tuple] = []
+
+    def meta(self, dex: str = "") -> dict:
+        if dex == "xyz":
+            return {"universe": [{"name": "xyz:XYZ100", "szDecimals": 4, "maxLeverage": 20}]}
+        if dex:
+            return {"universe": []}
+        return {
+            "universe": [
+                {"name": "BTC", "szDecimals": 5, "maxLeverage": 40},
+                {"name": "kPEPE", "szDecimals": 0, "maxLeverage": 10},
+            ]
+        }
+
+    def user_state(self, address: str, *dex: str) -> dict:
+        self.calls.append(("user_state", *dex))
+        if dex == ("xyz",):
+            return {
+                "withdrawable": "250",
+                "marginSummary": {"accountValue": "300"},
+                "assetPositions": [
+                    {"position": {"coin": "xyz:XYZ100", "szi": "-0.5", "entryPx": "25000",
+                                  "unrealizedPnl": "3", "leverage": {"value": 5}}}
+                ],
+            }
+        return {"withdrawable": "1000", "marginSummary": {"accountValue": "1000"},
+                "assetPositions": []}
+
+    def all_mids(self, *dex: str) -> dict:
+        self.calls.append(("all_mids", *dex))
+        return {"xyz:XYZ100": "25451"} if dex == ("xyz",) else {"BTC": "60000", "kPEPE": "0.01"}
+
+    def update_leverage(self, leverage: int, name: str, is_cross: bool = True) -> dict:
+        self.calls.append(("update_leverage", leverage, name, is_cross))
+        return {"status": "ok"}
+
+    def bulk_orders(self, requests, builder=None, grouping="na") -> dict:
+        self.bulk.append((requests, grouping))
+        size = requests[0]["sz"]
+        return {"status": "ok", "response": {"data": {"statuses": [
+            {"filled": {"oid": 5, "totalSz": str(size), "avgPx": "1"}}
+        ]}}}
+
+
+def _dex_adapter() -> tuple:
+    from apps.exchanges.hyperliquid import HyperliquidAdapter
+
+    adapter = HyperliquidAdapter(
+        agent_private_key="0x" + "11" * 32, account_address="0xabc", testnet=True
+    )
+    stub = _DexSdk()
+    adapter._exchange = stub
+    adapter._info = stub
+    return adapter, stub
+
+
+async def test_hyperliquid_resolves_the_venue_spelling_of_an_upper_cased_symbol():
+    """``KPEPEUSDC`` was sent as ``KPEPE`` — an unknown coin; ``kPEPE`` is the coin."""
+    adapter, _ = _dex_adapter()
+    assert await adapter._coin("KPEPEUSDC") == "kPEPE"
+    assert await adapter._coin("1000PEPEUSDT") == "kPEPE"
+    assert await adapter._coin("XYZ:XYZ100USDC") == "xyz:XYZ100"
+    assert await adapter._coin("BTCUSDT") == "BTC"
+
+
+async def test_hyperliquid_reads_a_builder_dex_from_its_own_clearinghouse():
+    """Position, mark and sizing balance on ``xyz:`` come from the xyz dex (Q43)."""
+    adapter, stub = _dex_adapter()
+
+    position = await adapter.get_position("XYZ:XYZ100USDC")
+    assert position is not None and position.side is Side.SHORT
+    assert position.size == D("0.5")
+    assert await adapter.get_mark_price("XYZ:XYZ100USDC") == D("25451")
+    balance = await adapter.get_trading_balance("XYZ:XYZ100USDC")
+    assert balance.available == D("250")
+    # A main-dex pair still sizes off the main balance, read exactly as before.
+    assert (await adapter.get_trading_balance("BTCUSDC")).available == D("1000")
+    assert ("user_state",) in stub.calls and ("user_state", "xyz") in stub.calls
+
+
+async def test_hyperliquid_sets_builder_dex_leverage_isolated_and_main_dex_cross():
+    adapter, stub = _dex_adapter()
+    await adapter.set_leverage("XYZ:XYZ100USDC", 5)
+    await adapter.set_leverage("BTCUSDC", 5)
+    assert ("update_leverage", 5, "xyz:XYZ100", False) in stub.calls
+    assert ("update_leverage", 5, "BTC", True) in stub.calls
+
+
+async def test_hyperliquid_orders_a_builder_dex_coin_by_its_exact_name():
+    adapter, stub = _dex_adapter()
+    rules = await adapter.get_symbol_rules("XYZ:XYZ100USDC", MarketType.FUTURES)
+    assert rules.qty_step == D("0.0001") and rules.max_leverage == 20
+
+    await adapter.place_order(
+        symbol="XYZ:XYZ100USDC",
+        market=MarketType.FUTURES,
+        side=Side.LONG,
+        qty=D("0.01"),
+        order_type=OrderType.MARKET,
+    )
+    (requests, grouping), = stub.bulk
+    assert requests[0]["coin"] == "xyz:XYZ100" and grouping == "na"

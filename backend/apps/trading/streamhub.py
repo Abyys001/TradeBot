@@ -45,8 +45,12 @@ _rooms: dict[str, tuple[asyncio.Task, int]] = {}
 
 
 def room_key(*, symbol: str, interval: str, market: MarketType) -> str:
-    """A key that is also a legal Channels group name (alnum, dot, dash, _)."""
-    return f"md.{market.value}.{symbol.upper()}.{interval}"
+    """A key that is also a legal Channels group name (alnum, dot, dash, _).
+
+    A HIP-3 symbol carries a colon (``XYZ:XYZ100USDC``), which a group name may
+    not; platform symbols never contain a dash, so the swap cannot collide.
+    """
+    return f"md.{market.value}.{symbol.upper().replace(':', '-')}.{interval}"
 
 
 async def _providers_for(market: MarketType) -> list[str]:

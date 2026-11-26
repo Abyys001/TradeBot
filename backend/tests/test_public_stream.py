@@ -114,6 +114,14 @@ def test_hyperliquid_subscribes_to_the_venues_own_spelling_of_a_1000x_perp():
             )["subscription"]["coin"]
             == "ETH"
         )
+        # Q43: a builder-dex market, uncached, still carries the venue's
+        # lower-case dex prefix rather than ``XYZ:GOLD``.
+        assert (
+            stream.subscription(
+                symbol="XYZ:GOLDUSDC", interval="1m", market=MarketType.FUTURES
+            )["subscription"]["coin"]
+            == "xyz:GOLD"
+        )
     finally:
         cache.delete(HL_NAMES_KEY)
 

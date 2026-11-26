@@ -69,11 +69,12 @@ def _optional_decimal(data: dict, key: str) -> Decimal | None:
         raise ValueError(f"{key} is not a number: {value!r}") from exc
 
 
-#: A pair as the platform names it: base + quote, letters and digits only.
+#: A pair as the platform names it: base + quote, letters and digits only —
+#: behind an optional HIP-3 dex prefix (``XYZ:XYZ100USDC``, Q43).
 #: Anything else is refused here rather than sent to eight different exchanges
 #: to be rejected eight different ways — a leg that fails on a malformed symbol
 #: reads as an exchange problem in the notification centre, which is a lie.
-_SYMBOL = re.compile(r"^[A-Z0-9]{4,20}$")
+_SYMBOL = re.compile(r"^(?:[A-Z]{1,10}:)?[A-Z0-9]{4,20}$")
 
 
 def _symbol(data: dict) -> str:

@@ -81,7 +81,7 @@ export const useSystemLogStore = defineStore('systemLog', {
         const oldest = this.entries[this.entries.length - 1]
         const rows = await logs({
           limit: String(PAGE_LIMIT),
-          before_id: String(oldest.id),
+          before_id: String(oldest!.id),
           ...params,
         })
         const known = new Set(this.entries.map((e) => e.id))

@@ -35,7 +35,12 @@ const addInput = ref<HTMLInputElement | null>(null)
 const full = computed(() => props.variant === 'full')
 const onChartPage = computed(() => String(route.name ?? '').split('___')[0] === 'chart')
 
-onMounted(() => watchlist.start())
+onMounted(() => {
+  watchlist.start()
+  // Names like `kPEPE/USDC` come from the catalogue; off the chart page nothing
+  // else has asked for it yet. One request, kept in the store.
+  market.loadSymbols()
+})
 onBeforeUnmount(() => watchlist.stop())
 
 async function open(symbol: string) {
@@ -206,9 +211,9 @@ const changeTone = (value: number | null) =>
           />
           <span class="min-w-0">
             <span class="num block truncate" :class="full ? 'text-sm' : 'text-xs'">
-              {{ splitSymbol(row.symbol).base
-              }}<span v-if="splitSymbol(row.symbol).quote" class="text-ink-faint">
-                /{{ splitSymbol(row.symbol).quote }}</span
+              {{ market.pairOf(row.symbol).base
+              }}<span v-if="market.pairOf(row.symbol).quote" class="text-ink-faint">
+                /{{ market.pairOf(row.symbol).quote }}</span
               >
             </span>
             <!-- A row nobody could quote stays on the list and says so. It is

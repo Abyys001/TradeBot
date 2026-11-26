@@ -130,7 +130,7 @@ async def _open_one(
     # happened, and nothing downstream can observe the difference — the order
     # still cannot go out until every flight member has landed.
     calls = [
-        adapter.get_balance(),
+        adapter.get_trading_balance(intent.symbol),
         adapter.get_symbol_rules(intent.symbol, intent.market),
     ]
     if intent.market is MarketType.FUTURES:

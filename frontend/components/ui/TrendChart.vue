@@ -122,7 +122,7 @@ function onMove(event: PointerEvent) {
         />
         <circle
           :cx="x(hovered)"
-          :cy="y(points[hovered].value)"
+          :cy="y(points[hovered]!.value)"
           r="4"
           :class="positive ? 'fill-long' : 'fill-short'"
           stroke="rgb(var(--c-panel))"
@@ -141,11 +141,11 @@ function onMove(event: PointerEvent) {
         transform: 'translateX(-50%)',
       }"
     >
-      <p class="num font-medium" :class="points[hovered].value >= 0 ? 'text-long' : 'text-short'">
-        {{ format(points[hovered].value) }}
+      <p class="num font-medium" :class="points[hovered]!.value >= 0 ? 'text-long' : 'text-short'">
+        {{ format(points[hovered]!.value) }}
       </p>
-      <p class="text-ink-muted">{{ points[hovered].label }}</p>
-      <p v-if="points[hovered].meta" class="text-ink-faint">{{ points[hovered].meta }}</p>
+      <p class="text-ink-muted">{{ points[hovered]!.label }}</p>
+      <p v-if="points[hovered]!.meta" class="text-ink-faint">{{ points[hovered]!.meta }}</p>
     </div>
   </figure>
 </template>

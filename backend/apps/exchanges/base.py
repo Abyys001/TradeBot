@@ -265,6 +265,15 @@ class ExchangeAdapter(abc.ABC):
     @abc.abstractmethod
     async def get_balance(self, asset: str = "USDT") -> Balance: ...
 
+    async def get_trading_balance(self, symbol: str) -> Balance:
+        """The balance an order on ``symbol`` is sized from (spec §5).
+
+        The account's balance on every venue where one balance margins every
+        market. Overridden where a market draws on collateral of its own — a
+        Hyperliquid HIP-3 dex is a separate clearinghouse (Q43).
+        """
+        return await self.get_balance()
+
     @abc.abstractmethod
     async def get_symbol_rules(self, symbol: str, market: MarketType) -> SymbolRules: ...
 

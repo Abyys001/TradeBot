@@ -353,7 +353,7 @@ export class LightweightChartAdapter implements ChartAdapter {
 
   setCandles(bars: Bar[]) {
     const grewAtTheFront =
-      this.bars.length > 0 && bars.length > this.bars.length && bars[0].time < this.bars[0].time
+      this.bars.length > 0 && bars.length > this.bars.length && bars[0]!.time < this.bars[0]!.time
     if (grewAtTheFront) {
       // A poll that also carries pages the admin scrolled in. Treat it as a
       // prepend so the view holds still, rather than as a fresh series.

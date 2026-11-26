@@ -97,7 +97,7 @@ const sourceOf = ref('')
 const sourceLoading = ref(false)
 
 async function loadSource() {
-  if (!bot.value || sourceOf.value || sourceLoading.value) return
+  if (!bot.value || bot.value.strategy_version === null || sourceOf.value || sourceLoading.value) return
   sourceLoading.value = true
   try {
     sourceOf.value = (await api.strategyVersion(bot.value.strategy_version)).source

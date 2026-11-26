@@ -43,6 +43,8 @@ async def settle() -> None:
 def test_the_room_key_is_a_legal_channels_group_name():
     key = streamhub.room_key(symbol="BTCUSDT", interval="1m", market=MarketType.FUTURES)
     assert key == "md.futures.BTCUSDT.1m"
+    dex = streamhub.room_key(symbol="xyz:XYZ100USDC", interval="1m", market=MarketType.FUTURES)
+    assert dex == "md.futures.XYZ-XYZ100USDC.1m"
     # Channels rejects anything outside this set, and rejects it at send time —
     # long after the subscription looked like it had worked.
     assert all(c.isalnum() or c in "-_." for c in key)

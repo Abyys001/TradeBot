@@ -72,7 +72,10 @@ with the skipped account raising a persistent notification.
   `NotSupported` rather than guessing.
 - Hyperliquid **agent wallets cannot withdraw** — answered by the admin, Q11,
   and no testnet drill gates the release. **Do not modify the Hyperliquid
-  adapter.** Enforcement is unchanged: four exchanges (Hyperliquid, LBank, Gate,
+  adapter's signing or permission handling.** Its market handling was opened
+  once, by the admin, for HIP-3 builder dexes and case-sensitive coin names
+  (Q43: per-dex reads, sizing off that dex's balance, isolated leverage there).
+  Enforcement is unchanged: four exchanges (Hyperliquid, LBank, Gate,
   Toobit) publish no permission endpoint, so `verify_credentials` still reports
   the check as unprovable rather than quietly passing it, a key that proves
   withdrawal rights is still refused at connect time, and

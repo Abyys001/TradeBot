@@ -5,7 +5,7 @@
 function readCookie(name: string): string {
   if (import.meta.server) return ''
   const match = document.cookie.match(new RegExp(`(^|;\\s*)${name}=([^;]*)`))
-  return match ? decodeURIComponent(match[2]) : ''
+  return match ? decodeURIComponent(match[2] ?? '') : ''
 }
 
 /**
@@ -248,16 +248,18 @@ export function useApi() {
       end?: number
     }) =>
       request<CandleFeed>(
-        `/trading/market/candles/?symbol=${params.symbol}&interval=${params.interval}` +
+        `/trading/market/candles/?symbol=${encodeURIComponent(params.symbol)}&interval=${params.interval}` +
           `&market=${params.market}&limit=${params.limit ?? 300}` +
           (params.end ? `&end=${params.end}` : ''),
       ),
     ticker: (symbol: string, market: string) =>
-      request<TickerQuote>(`/trading/market/ticker/?symbol=${symbol}&market=${market}`),
+      request<TickerQuote>(
+        `/trading/market/ticker/?symbol=${encodeURIComponent(symbol)}&market=${market}`,
+      ),
     /** One round trip for the whole watchlist; each quote is cached server-side. */
     tickers: (symbols: string[], market: string) =>
       request<{ tickers: TickerQuote[]; unavailable: string[] }>(
-        `/trading/market/tickers/?symbols=${symbols.join(',')}&market=${market}`,
+        `/trading/market/tickers/?symbols=${encodeURIComponent(symbols.join(','))}&market=${market}`,
       ),
     symbols: () => request<{ symbols: SymbolInfo[]; intervals: string[] }>('/trading/market/symbols/'),
     /** The open trade marked to market — PnL is computed server-side in Decimal. */
@@ -686,6 +688,10 @@ export interface SymbolInfo {
   symbol: string
   base: string
   quote: string
+  /** The venue's exact spelling, for listed Hyperliquid markets (Q43). */
+  display?: string
+  /** The instrument's name, for listed Hyperliquid markets. */
+  name?: string
 }
 
 export interface PositionLeg {

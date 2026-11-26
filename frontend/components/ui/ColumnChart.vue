@@ -87,11 +87,11 @@ const referenceTop = computed(() =>
         class="absolute top-0 start-0 pointer-events-none bg-raised border border-line-strong
                rounded-lg px-2.5 py-1.5 shadow-lift text-xs whitespace-nowrap z-10"
       >
-        <p class="num font-medium" :class="points[hovered].over ? 'text-signal' : 'text-ink'">
-          {{ points[hovered].value }}{{ unit }}
+        <p class="num font-medium" :class="points[hovered]!.over ? 'text-signal' : 'text-ink'">
+          {{ points[hovered]!.value }}{{ unit }}
         </p>
-        <p class="text-ink-muted">{{ points[hovered].label }}</p>
-        <p v-if="points[hovered].meta" class="text-ink-faint">{{ points[hovered].meta }}</p>
+        <p class="text-ink-muted">{{ points[hovered]!.label }}</p>
+        <p v-if="points[hovered]!.meta" class="text-ink-faint">{{ points[hovered]!.meta }}</p>
       </div>
     </div>
 

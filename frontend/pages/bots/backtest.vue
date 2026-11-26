@@ -478,7 +478,7 @@ onMounted(async () => {
   // Arriving from a strategy's "Backtest" button: that version, preselected.
   const wanted = Number(route.query.version)
   if (wanted && versions.value.some((row) => row.id === wanted)) form.strategy_version = wanted
-  else if (versions.value.length === 1) form.strategy_version = versions.value[0].id
+  else if (versions.value.length === 1) form.strategy_version = versions.value[0]!.id
   refreshCoverage()
 })
 </script>

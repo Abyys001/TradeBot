@@ -259,6 +259,17 @@ export const useMarketStore = defineStore('market', {
   getters: {
     lastCandle: (s): Candle | null => s.candles[s.candles.length - 1] ?? null,
 
+    /** The catalogue by platform symbol, for names the symbol cannot carry. */
+    symbolIndex: (s): Map<string, SymbolInfo> => new Map(s.symbols.map((row) => [row.symbol, row])),
+
+    /**
+     * Base and quote as the venue writes them — `kPEPE`/`USDC`,
+     * `xyz:XYZ100`/`USDC` — wherever a pair is shown (Q43).
+     */
+    pairOf(): (symbol: string) => { base: string; quote: string } {
+      return (symbol) => pairParts(symbol, this.symbolIndex.get(symbol)?.display)
+    },
+
     /** The price everything marks against: the live tick, else the last close. */
     mark(): number | null {
       return this.price ?? this.lastCandle?.close ?? null

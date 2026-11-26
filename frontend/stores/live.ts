@@ -127,7 +127,7 @@ export const useLiveStore = defineStore('live', {
     pingMedian(): number | null {
       if (!this.pingSamples.length) return null
       const sorted = [...this.pingSamples].sort((a, b) => a - b)
-      return sorted[Math.floor(sorted.length / 2)]
+      return sorted[Math.floor(sorted.length / 2)] ?? null
     },
 
     /**
