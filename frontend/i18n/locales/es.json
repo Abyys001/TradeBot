@@ -108,6 +108,8 @@
     "feedDownHint": "No hay ningún feed de precios de exchange accesible. El panel no muestra precio en lugar de inventar uno.",
     "feedDownTitle": "Sin feed de precios",
     "feedDownBody": "No se pudo alcanzar ningún exchange, así que no hay nada real que graficar. No se dibuja nada hasta que vuelva un feed.",
+    "unlistedTitle": "No listado en el feed de precios",
+    "unlistedBody": "El feed de precios respondió, pero no lista {symbol}. Elige el par de la lista: Hyperliquid cotiza todo en USDC.",
     "downloadingHistory": "Descargando historial…",
     "downloadQueued": "{n} descargas en cola",
     "noQuote": "Sin cotización",

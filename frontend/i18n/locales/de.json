@@ -108,6 +108,8 @@
     "feedDownHint": "Kein Börsen-Preisfeed erreichbar. Das Panel zeigt keinen Preis statt eines erfundenen.",
     "feedDownTitle": "Kein Preisfeed",
     "feedDownBody": "Keine Börse war erreichbar, es gibt also nichts Echtes zu zeichnen. Bis ein Feed zurückkommt, wird nichts gezeichnet.",
+    "unlistedTitle": "Nicht im Preisfeed gelistet",
+    "unlistedBody": "Der Preisfeed hat geantwortet, listet {symbol} aber nicht. Wählen Sie das Paar aus der Liste — Hyperliquid notiert alles in USDC.",
     "downloadingHistory": "Historie wird geladen…",
     "downloadQueued": "{n} Downloads in der Warteschlange",
     "noQuote": "Keine Notierung",

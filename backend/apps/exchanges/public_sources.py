@@ -816,6 +816,13 @@ def hyperliquid_coin(symbol: str, names: dict[str, str]) -> str | None:
         return names[base]
     if base.startswith(HL_KILO_PREFIX):
         return names.get(f"K{base[len(HL_KILO_PREFIX) :]}")
+    # A builder-dex coin named without its dex (``NVDAUSDT`` for ``xyz:NVDA``).
+    # The main dex was checked first and wins; past it, only an unambiguous
+    # match is taken — two dexes listing NVDA are two instruments.
+    if ":" not in base:
+        dexed = [coin for key, coin in names.items() if key.partition(":")[2] == base]
+        if len(dexed) == 1:
+            return dexed[0]
     return None
 
 

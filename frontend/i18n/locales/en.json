@@ -108,6 +108,8 @@
     "feedDownHint": "No exchange price feed is reachable. The panel shows no price rather than an invented one.",
     "feedDownTitle": "No price feed",
     "feedDownBody": "No exchange could be reached, so there is nothing real to chart. Nothing is drawn until a feed comes back.",
+    "unlistedTitle": "Not listed on the price feed",
+    "unlistedBody": "The price feed answered, but it does not list {symbol}. Pick the pair from the list — Hyperliquid quotes everything in USDC.",
     "downloadingHistory": "Downloading history…",
     "downloadQueued": "{n} downloads in queue",
     "noQuote": "No quote",

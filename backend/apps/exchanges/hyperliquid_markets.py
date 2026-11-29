@@ -357,16 +357,40 @@ def complete_symbol(symbol: str) -> str:
     """Complete an upper-cased, separator-free pair to the listed market it names.
 
     ``NVDA`` / ``NVDAUSDC`` -> ``XYZ:NVDAUSDC``; ``XYZ:NVDA`` -> ``XYZ:NVDAUSDC``;
-    ``BTC`` -> ``BTCUSDC``. Anything already listed, quoted in something other
-    than USDC, or naming more than one market is returned unchanged — guessing
+    ``BTC`` -> ``BTCUSDC``.
+
+    A builder-dex market exists on Hyperliquid alone, and Hyperliquid has no
+    USDT: ``NVDAUSDT``, ``NVDAUSD`` and ``XYZ:NVDAUSDT`` can only mean
+    ``XYZ:NVDAUSDC``, so they complete too. Left as ``NVDAUSDT`` they asked the
+    pinned venue for a coin it does not list and the chart said "no price feed"
+    for every one of the HIP-3 markets. A **main-dex** coin keeps the quote it
+    was given (``BTCUSDT`` stays ``BTCUSDT``): that is the cross-venue name the
+    other exchanges route, and the feed already resolves it by base.
+
+    A base naming more than one market is returned unchanged — guessing
     between two dexes would quote one instrument under another's name.
     """
     if symbol in BY_SYMBOL:
         return symbol
     if f"{symbol}{QUOTE}" in BY_SYMBOL:
         return f"{symbol}{QUOTE}"
+    base = symbol
+    for quote in _ALIAS_QUOTES:
+        if symbol.endswith(quote) and len(symbol) > len(quote):
+            base = symbol[: -len(quote)]
+            break
     if ":" in symbol:
-        return symbol
-    base = symbol[: -len(QUOTE)] if symbol.endswith(QUOTE) and len(symbol) > len(QUOTE) else symbol
+        listed = f"{base}{QUOTE}"
+        return listed if listed in BY_SYMBOL else symbol
     matches = _BY_BASE.get(base, ())
-    return matches[0] if len(matches) == 1 else symbol
+    if len(matches) != 1:
+        return symbol
+    (match,) = matches
+    if base == symbol or symbol.endswith(QUOTE) or ":" in match:
+        return match
+    return symbol
+
+
+#: Quotes a typed pair may carry for a Hyperliquid market, longest first so
+#: ``USDC``/``USDT`` are not read as ``USD`` plus a stray letter.
+_ALIAS_QUOTES: tuple[str, ...] = (QUOTE, "USDT", "USD")

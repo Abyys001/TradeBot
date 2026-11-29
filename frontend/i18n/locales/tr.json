@@ -108,6 +108,8 @@
     "feedDownHint": "Hiçbir borsa fiyat akışına ulaşılamıyor. Panel uydurma bir fiyat yerine hiçbir fiyat göstermez.",
     "feedDownTitle": "Fiyat akışı yok",
     "feedDownBody": "Hiçbir borsaya ulaşılamadı, dolayısıyla çizilecek gerçek bir veri yok. Akış geri gelene kadar hiçbir şey çizilmez.",
+    "unlistedTitle": "Fiyat akışında listelenmiyor",
+    "unlistedBody": "Fiyat akışı yanıt verdi ancak {symbol} listelenmiyor. Pariteyi listeden seçin — Hyperliquid her şeyi USDC ile fiyatlar.",
     "downloadingHistory": "Geçmiş indiriliyor…",
     "downloadQueued": "Kuyrukta {n} indirme var",
     "noQuote": "Kotasyon yok",

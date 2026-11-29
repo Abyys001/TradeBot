@@ -405,10 +405,13 @@ def normalise_symbol(value: str | None, default: str = "BTCUSDT") -> str:
     still is not a symbol once the separators are gone, so no caller has to
     trust a client string as a cache key, a group name or a venue parameter.
     """
-    symbol = _SYMBOL_SEPARATORS.sub("", (value or default).strip().upper())
+    # Completed before it is checked: ``W`` and ``S`` are listed coins whose
+    # bare names are shorter than any pair, and only the completed form
+    # (``WUSDC``) is the symbol. Completion is dictionary lookups, safe on junk.
+    symbol = complete_symbol(_SYMBOL_SEPARATORS.sub("", (value or default).strip().upper()))
     if not _SYMBOL.match(symbol):
         raise ValueError(f"unsupported symbol {value!r}")
-    return complete_symbol(symbol)
+    return symbol
 
 
 def normalise_market(value: str | None) -> MarketType:

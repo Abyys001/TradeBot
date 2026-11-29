@@ -215,6 +215,13 @@ export const useMarketStore = defineStore('market', {
      */
     feedDown: false,
     /**
+     * Which of the two `feedDown` is: true for the 404 — the venue answered and
+     * does not list this pair. The chart used to word both as "no exchange
+     * could be reached", which sent the reader looking for an outage when the
+     * fix was the pair's name.
+     */
+    unlisted: false,
+    /**
      * Set while the pair's on-demand history download is running (the API
      * answers 202). Distinct from `feedDown`: a 503 means no exchange is
      * reachable at all, while a 202 means the chart's history is being fetched
@@ -411,6 +418,7 @@ export const useMarketStore = defineStore('market', {
       this.lastTickAt = Date.now()
       this.clock = Date.now()
       this.feedDown = false
+      this.unlisted = false
       this.tick += 1
     },
 
@@ -488,6 +496,7 @@ export const useMarketStore = defineStore('market', {
         this.providerMs = feed.provider_ms ?? this.providerMs
         this.error = ''
         this.feedDown = false
+        this.unlisted = false
         this.applyHistory(feed.history)
         this.revision++
       } catch (e: any) {
@@ -498,6 +507,7 @@ export const useMarketStore = defineStore('market', {
         // nobody quoted.
         if (isNoFeed(e)) {
           this.feedDown = true
+          this.unlisted = statusOf(e) === 404
           this.live = false
           this.source = ''
         }
@@ -595,6 +605,7 @@ export const useMarketStore = defineStore('market', {
         this.lastTickAt = Date.now() - (quote.age_s ?? 0) * 1000
         this.error = quote.live ? '' : quote.feed_error || this.error
         this.feedDown = false
+        this.unlisted = false
         // A quote is evidence of a price *now*. One the server served out of
         // its grace window is evidence of a price a minute ago, and folding it
         // into the current bar would claim the market traded there since.

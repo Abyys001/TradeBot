@@ -17,7 +17,9 @@ from channels.testing import WebsocketCommunicator
 from django.contrib.auth.models import User
 
 from apps.exchanges.base import MarketType
+from apps.exchanges.hyperliquid_markets import MARKETS
 from apps.exchanges.marketdata import normalise_symbol
+from apps.exchanges.public_sources import hyperliquid_coin
 from apps.trading import streamhub
 from apps.trading.consumers import TradingConsumer
 
@@ -35,6 +37,15 @@ from apps.trading.consumers import TradingConsumer
         ("btc-usdt", "BTCUSDT"),
         ("BTC", "BTCUSDC"),
         ("kPEPE/USDC", "KPEPEUSDC"),
+        # Hyperliquid has no USDT; a builder-dex market exists there alone, so
+        # a USDT or USD quote can only mean its USDC market (2026-11-29: the
+        # chart read "no price feed" for NVDAUSDT and every other HIP-3 pair).
+        ("NVDAUSDT", "XYZ:NVDAUSDC"),
+        ("NVDA/USD", "XYZ:NVDAUSDC"),
+        ("xyz:NVDAUSDT", "XYZ:NVDAUSDC"),
+        ("GOLDUSDT", "XYZ:GOLDUSDC"),
+        # A main-dex coin keeps the cross-venue name the other exchanges route.
+        ("HYPEUSDT", "HYPEUSDT"),
         ("1000PEPEUSDT", "1000PEPEUSDT"),
         # Not on the list: cleaned, never guessed at.
         ("FOO/USDT", "FOOUSDT"),
@@ -119,3 +130,41 @@ async def test_a_typed_pair_does_not_kill_the_socket(monkeypatch):
     assert (await communicator.receive_json_from())["type"] == "pong"
     await communicator.disconnect()
     await streamhub.shutdown()
+
+
+#: The venue's names map as ``HyperliquidPublicSource._names`` builds it: every
+#: listed coin, keyed upper-cased, valued as the venue spells it.
+_NAMES = {coin.upper(): coin for coin, _ in MARKETS}
+
+
+@pytest.mark.parametrize(("coin", "label"), MARKETS, ids=[coin for coin, _ in MARKETS])
+def test_every_listed_market_resolves_however_it_is_named(coin, label):
+    """Each row of ``MARKETS`` — the next one added included — reaches the
+    venue's own coin from every spelling the panel or a cookie can produce.
+
+    The guard for "newly added coins": a market that only resolves when typed
+    exactly as listed is a chart that says "no price feed" for a typo.
+    """
+    dex, _, base = coin.upper().rpartition(":")
+    # A base listed on two dexes (UNITREE on xyz and para) is two instruments:
+    # only a spelling that names the dex may reach either.
+    ambiguous = sum(c.upper().rpartition(":")[2] == base for c, _ in MARKETS) > 1
+    spellings = [f"{coin}/USDC", f"{coin.upper()}USDC"]
+    if dex:
+        spellings += [f"{dex}:{base}USDT", f"{dex}:{base}/USD"]
+    if not ambiguous:
+        spellings += [base, f"{base}/USDC"]
+        if dex:
+            # Builder-dex markets have no other venue: USDT and USD mean USDC.
+            spellings += [f"{base}USDT", f"{base}/USD"]
+    for typed in spellings:
+        symbol = normalise_symbol(typed)
+        assert hyperliquid_coin(symbol, _NAMES) == coin, (typed, symbol)
+        assert streamhub.room_key(symbol=symbol, interval="1m", market=MarketType.FUTURES)
+
+
+def test_a_dexless_coin_name_finds_its_builder_dex_only_when_unambiguous():
+    names = {"BTC": "BTC", "XYZ:NVDA": "xyz:NVDA", "XYZ:GOLD": "xyz:GOLD", "ABC:GOLD": "abc:GOLD"}
+    assert hyperliquid_coin("NVDAUSDT", names) == "xyz:NVDA"
+    assert hyperliquid_coin("BTCUSDT", names) == "BTC"
+    assert hyperliquid_coin("GOLDUSDT", names) is None

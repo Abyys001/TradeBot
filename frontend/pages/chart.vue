@@ -365,8 +365,18 @@ function syncChartLines() {
           class="absolute inset-0 grid place-items-center p-6"
         >
           <div class="text-center max-w-xs">
-            <p class="text-sm font-medium text-signal">{{ t('terminal.feedDownTitle') }}</p>
-            <p class="mt-1 text-xs text-ink-muted">{{ t('terminal.feedDownBody') }}</p>
+            <!-- 404 and 503 are different facts: the venue answered and does
+                 not list this pair, or nothing answered at all. -->
+            <template v-if="market.unlisted">
+              <p class="text-sm font-medium text-signal">{{ t('terminal.unlistedTitle') }}</p>
+              <p class="mt-1 text-xs text-ink-muted">
+                {{ t('terminal.unlistedBody', { symbol: market.symbol }) }}
+              </p>
+            </template>
+            <template v-else>
+              <p class="text-sm font-medium text-signal">{{ t('terminal.feedDownTitle') }}</p>
+              <p class="mt-1 text-xs text-ink-muted">{{ t('terminal.feedDownBody') }}</p>
+            </template>
             <button class="btn btn-ghost mt-3 text-xs" @click="market.loadCandles()">
               {{ t('common.retry') }}
             </button>
