@@ -87,7 +87,8 @@ def test_rest_endpoints_clean_the_symbol(admin_client, monkeypatch):
     ] == "XYZ:NVDAUSDC"
     assert admin_client.get("/api/trading/market/ticker/?symbol=$$$").status_code == 400
     body = admin_client.get("/api/trading/market/tickers/?symbols=NVDA USDC,$$$").json()
-    assert [t["symbol"] for t in body["tickers"]] == ["XYZ:NVDAUSDC"]
+    # Keyed by the row that asked, so a saved NVDAUSDT row gets its price.
+    assert [t["symbol"] for t in body["tickers"]] == ["NVDA USDC"]
     assert body["unavailable"] == ["$$$"]
     assert asked == ["XYZ:NVDAUSDC", "XYZ:NVDAUSDC"]
 
@@ -168,3 +169,34 @@ def test_a_dexless_coin_name_finds_its_builder_dex_only_when_unambiguous():
     assert hyperliquid_coin("NVDAUSDT", names) == "xyz:NVDA"
     assert hyperliquid_coin("BTCUSDT", names) == "BTC"
     assert hyperliquid_coin("GOLDUSDT", names) is None
+
+
+def _catalogue():
+    from apps.exchanges.catalogue import store_symbols
+    from apps.exchanges.feed_base import SymbolInfo
+
+    def row(symbol, base, quote):
+        return SymbolInfo(symbol=symbol, base=base, quote=quote, native=base,
+                          volume_24h=None)
+
+    store_symbols("hyperliquid", MarketType.FUTURES,
+                  [row("XYZ:NVDAUSDC", "XYZ:NVDA", "USDC"), row("BTCUSDC", "BTC", "USDC")])
+    store_symbols("bybit", MarketType.FUTURES,
+                  [row("NVDAUSDT", "NVDA", "USDT"), row("BTCUSDT", "BTC", "USDT")])
+
+
+@pytest.mark.django_db
+def test_pinned_the_picker_offers_only_what_the_pinned_venue_prices(admin_client):
+    """Bybit's NVDAUSDT in the picker was how the chart got to "no price feed"."""
+    _catalogue()
+    rows = admin_client.get("/api/trading/market/symbols/").json()["symbols"]
+    assert sorted(r["symbol"] for r in rows) == ["BTCUSDC", "XYZ:NVDAUSDC"]
+    assert {e for r in rows for e in r["exchanges"]} == {"hyperliquid"}
+
+
+@pytest.mark.django_db
+def test_unpinned_the_picker_is_the_union_again(admin_client, settings):
+    settings.MARKET_DATA = {**settings.MARKET_DATA, "PIN": ""}
+    _catalogue()
+    rows = admin_client.get("/api/trading/market/symbols/").json()["symbols"]
+    assert {r["symbol"] for r in rows} == {"BTCUSDC", "XYZ:NVDAUSDC", "NVDAUSDT", "BTCUSDT"}

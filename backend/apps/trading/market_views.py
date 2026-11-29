@@ -193,7 +193,10 @@ def tickers(request):
     quotes, missing = [], []
     for typed in wanted:
         try:
-            quotes.append(get_ticker(symbol=normalise_symbol(typed), market=market))
+            quote = get_ticker(symbol=normalise_symbol(typed), market=market)
+            # Keyed by the row that asked: a watchlist saved before the pin
+            # holds NVDAUSDT, and its price arrives as XYZ:NVDAUSDC's.
+            quotes.append({**quote, "symbol": typed.upper()})
         except (ValueError, MarketDataError):
             # Named as the watchlist sent it, so the row it greys is its own.
             missing.append(typed.upper())
@@ -216,11 +219,15 @@ def symbols(request):
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=400)
 
-    rows = (
-        ExchangeSymbol.objects.filter(market=market.value, active=True)
-        .values("symbol", "base", "quote", "exchange", "volume_24h")
-        .order_by("symbol")
-    )
+    rows = ExchangeSymbol.objects.filter(market=market.value, active=True)
+    # Pinned, every price comes from one venue, so a pair only another venue
+    # lists has no price here: no chart, no sizing, no order. Offering it is
+    # how the admin picked Bybit's NVDAUSDT and got "no price feed" while
+    # Hyperliquid quotes the same instrument as xyz:NVDA.
+    pin = pinned_provider()
+    if pin:
+        rows = rows.filter(exchange=pin)
+    rows = rows.values("symbol", "base", "quote", "exchange", "volume_24h").order_by("symbol")
 
     # The catalogue is downloaded from the connected exchanges, so a venue
     # reached *only* through a hidden account would otherwise appear in the
