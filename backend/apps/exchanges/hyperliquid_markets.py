@@ -343,3 +343,30 @@ BY_SYMBOL: dict[str, tuple[str, str]] = {
 
 #: Picker order: the platform symbol's position in ``MARKETS``.
 RANK: dict[str, int] = {symbol: index for index, symbol in enumerate(BY_SYMBOL)}
+
+#: ``NVDA`` -> every listed platform symbol whose coin, dex prefix aside, is
+#: ``NVDA``. What lets a pair typed without its dex still find the market.
+_BY_BASE: dict[str, tuple[str, ...]] = {}
+for _coin, _ in MARKETS:
+    _base = _coin.partition(":")[2] or _coin
+    _BY_BASE[_base.upper()] = (*_BY_BASE.get(_base.upper(), ()), f"{_coin.upper()}{QUOTE}")
+del _coin, _base
+
+
+def complete_symbol(symbol: str) -> str:
+    """Complete an upper-cased, separator-free pair to the listed market it names.
+
+    ``NVDA`` / ``NVDAUSDC`` -> ``XYZ:NVDAUSDC``; ``XYZ:NVDA`` -> ``XYZ:NVDAUSDC``;
+    ``BTC`` -> ``BTCUSDC``. Anything already listed, quoted in something other
+    than USDC, or naming more than one market is returned unchanged — guessing
+    between two dexes would quote one instrument under another's name.
+    """
+    if symbol in BY_SYMBOL:
+        return symbol
+    if f"{symbol}{QUOTE}" in BY_SYMBOL:
+        return f"{symbol}{QUOTE}"
+    if ":" in symbol:
+        return symbol
+    base = symbol[: -len(QUOTE)] if symbol.endswith(QUOTE) and len(symbol) > len(QUOTE) else symbol
+    matches = _BY_BASE.get(base, ())
+    return matches[0] if len(matches) == 1 else symbol

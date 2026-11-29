@@ -96,7 +96,7 @@ export const useWatchlistStore = defineStore('watchlist', () => {
   }
 
   function add(symbol: string) {
-    const next = symbol.trim().toUpperCase()
+    const next = cleanSymbol(symbol)
     // Anything the exchanges quote is allowed, not only the curated picker
     // list — but a stray "btc " or "btc/usdt" would just render as a dead row.
     // Same shape the order endpoint accepts, HIP-3 dex prefix included (Q43).

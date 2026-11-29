@@ -36,7 +36,7 @@ const shown = computed(() => (model.value ? market.pairOf(model.value) : null))
 
 /** True when what was typed matches nothing listed — offered as itself. */
 const freeText = computed(() => {
-  const typed = query.value.trim().toUpperCase()
+  const typed = cleanSymbol(query.value)
   if (!typed) return ''
   const listed = [...options.value.pinned, ...options.value.rest]
   return listed.some((row) => row.symbol === typed) ? '' : typed
@@ -55,7 +55,7 @@ async function load() {
 }
 
 function choose(symbol: string) {
-  model.value = symbol.toUpperCase()
+  model.value = cleanSymbol(symbol)
   open.value = false
   query.value = ''
 }

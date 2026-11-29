@@ -168,15 +168,33 @@ class TradingConsumer(AsyncJsonWebsocketConsumer):
         so the previous room is always left first; without that, switching
         timeframe five times would leave five exchange subscriptions running.
         """
-        from apps.exchanges.marketdata import normalise_interval, normalise_market
+        from apps.exchanges.marketdata import (
+            normalise_interval,
+            normalise_market,
+            normalise_symbol,
+        )
 
-        symbol = str(content.get("symbol") or "").upper()
-        if not symbol:
+        typed = str(content.get("symbol") or "").strip()
+        if not typed:
             return
         try:
+            symbol = normalise_symbol(typed)
             interval = normalise_interval(content.get("interval"))
             market = normalise_market(content.get("market"))
-        except ValueError:
+        except ValueError as exc:
+            # The symbol becomes a channel-layer group name. Let a malformed
+            # one through and `group_add` raises, the socket dies, the panel
+            # reconnects with the same symbol — a loop, not an error. Answer
+            # instead, so the panel stays on polling for that pair.
+            await self.send_json(
+                {
+                    "type": "market_stream_down",
+                    "symbol": typed.upper(),
+                    "interval": content.get("interval"),
+                    "market": content.get("market"),
+                    "reason": str(exc),
+                }
+            )
             return
 
         await self._leave_market()

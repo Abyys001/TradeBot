@@ -37,6 +37,7 @@ from apps.exchanges.marketdata import (
     get_ticker,
     normalise_interval,
     normalise_market,
+    normalise_symbol,
     pinned_provider,
 )
 from apps.logging.middleware import expected_state
@@ -107,10 +108,10 @@ def candles(request):
         # chart pans back into the downloaded year.
         raw_end = request.query_params.get("end")
         end = int(raw_end) if raw_end else None
+        symbol = normalise_symbol(request.query_params.get("symbol"))
     except (ValueError, TypeError) as exc:
         return Response({"detail": str(exc)}, status=400)
 
-    symbol = (request.query_params.get("symbol") or "BTCUSDT").upper()
     try:
         payload = get_candles(
             symbol=symbol, interval=interval, market=market, limit=limit, end=end
@@ -151,9 +152,9 @@ def candles(request):
 def ticker(request):
     try:
         market = normalise_market(request.query_params.get("market"))
+        symbol = normalise_symbol(request.query_params.get("symbol"))
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=400)
-    symbol = (request.query_params.get("symbol") or "BTCUSDT").upper()
     try:
         payload = get_ticker(symbol=symbol, market=market)
     except SymbolNotListed as exc:
@@ -184,17 +185,18 @@ def tickers(request):
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=400)
 
-    raw = (request.query_params.get("symbols") or "").upper()
+    raw = request.query_params.get("symbols") or ""
     wanted = [s.strip() for s in raw.split(",") if s.strip()][:MAX_WATCHLIST]
     if not wanted:
         return Response({"tickers": [], "unavailable": []})
 
     quotes, missing = [], []
-    for symbol in wanted:
+    for typed in wanted:
         try:
-            quotes.append(get_ticker(symbol=symbol, market=market))
-        except MarketDataError:
-            missing.append(symbol)
+            quotes.append(get_ticker(symbol=normalise_symbol(typed), market=market))
+        except (ValueError, MarketDataError):
+            # Named as the watchlist sent it, so the row it greys is its own.
+            missing.append(typed.upper())
     return Response({"tickers": quotes, "unavailable": missing})
 
 

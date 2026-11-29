@@ -31,6 +31,7 @@ the browser's latency to the engine.
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 import httpx
@@ -56,6 +57,7 @@ from apps.exchanges.feed_base import (
     resolve_proxy,
     split_pair,
 )
+from apps.exchanges.hyperliquid_markets import complete_symbol
 from apps.exchanges.public_sources import (
     SOURCES,
     BinancePublicSource,
@@ -120,6 +122,7 @@ __all__ = [
     "last_rtt",
     "normalise_interval",
     "normalise_market",
+    "normalise_symbol",
     "pinned_provider",
     "probe_latency",
     "provider_latency",
@@ -385,6 +388,27 @@ def normalise_interval(value: str | None) -> str:
     if interval not in INTERVALS:
         raise ValueError(f"unsupported interval {value!r}")
     return interval
+
+
+#: What a typed pair may carry between its halves: ``NVDA/USDC``, ``NVDA USDC``,
+#: ``BTC-USDT``. None of them is part of any venue's symbol, and every one is
+#: illegal in a Channels group name, which is where a symbol ends up.
+_SYMBOL_SEPARATORS = re.compile(r"[\s/_\-]+")
+#: The platform's canonical form: an optional HIP-3 dex prefix, then the pair.
+_SYMBOL = re.compile(r"^(?:[A-Z0-9]{1,16}:)?[A-Z0-9]{2,40}$")
+
+
+def normalise_symbol(value: str | None, default: str = "BTCUSDT") -> str:
+    """A typed or stored pair -> the platform's canonical symbol.
+
+    ``nvda/usdc`` -> ``XYZ:NVDAUSDC``. Raises ``ValueError`` for anything that
+    still is not a symbol once the separators are gone, so no caller has to
+    trust a client string as a cache key, a group name or a venue parameter.
+    """
+    symbol = _SYMBOL_SEPARATORS.sub("", (value or default).strip().upper())
+    if not _SYMBOL.match(symbol):
+        raise ValueError(f"unsupported symbol {value!r}")
+    return complete_symbol(symbol)
 
 
 def normalise_market(value: str | None) -> MarketType:

@@ -453,15 +453,20 @@ export const useMarketStore = defineStore('market', {
     async loadCandles() {
       this.loading = !this.candles.length
       try {
+        const requested = this.symbol
         const feed = await useApi().candles({
-          symbol: this.symbol,
+          symbol: requested,
           interval: this.interval,
           market: this.market,
           limit: CANDLE_LIMIT,
         })
         // A late response for a symbol the admin already switched away from
         // must not repaint the chart with the wrong instrument.
-        if (feed.symbol !== this.symbol || feed.interval !== this.interval) return
+        if (requested !== this.symbol || feed.interval !== this.interval) return
+        // The server owns the canonical name: a typed `NVDAUSDC` comes back as
+        // the listed `XYZ:NVDAUSDC`. Adopt it, so the ticker, the live room and
+        // the order ticket all name the instrument the chart is drawing.
+        if (feed.symbol !== requested) this.adoptSymbol(feed.symbol)
         const fresh = feed.candles.map(toCandle)
         // A refresh used to replace the series outright, which was harmless
         // while there was only ever one window of it. Now that older pages can
@@ -648,7 +653,7 @@ export const useMarketStore = defineStore('market', {
     },
 
     async setSymbol(symbol: string) {
-      const next = symbol.trim().toUpperCase()
+      const next = cleanSymbol(symbol)
       if (!next || next === this.symbol) return
       this.symbol = next
       this.price = null
@@ -661,6 +666,14 @@ export const useMarketStore = defineStore('market', {
       // Persist so the chart opens on the same pair after a refresh.
       if (_symbolCookie) _symbolCookie.value = next
       await Promise.all([this.loadCandles(), this.loadTicker()])
+    },
+
+    /** Rename the current pair without clearing what was just loaded for it. */
+    adoptSymbol(symbol: string) {
+      this.symbol = symbol
+      if (_symbolCookie) _symbolCookie.value = symbol
+      this.resubscribe()
+      void this.loadTicker()
     },
 
     /** Not named `setInterval` — shadowing the global inside `start()` is a trap. */
@@ -714,7 +727,9 @@ export const useMarketStore = defineStore('market', {
       // Initialise the cookie handle once (composables cannot run in state factory).
       if (!_symbolCookie) _symbolCookie = symbolCookie()
       // Restore the last-viewed symbol from the cookie.
-      const saved = _symbolCookie.value
+      // Cleaned, because a cookie written before separators were stripped can
+      // hold `NVDA/USDC` — which every reconnect would send straight back.
+      const saved = cleanSymbol(_symbolCookie.value || '')
       if (saved && saved !== this.symbol) {
         this.symbol = saved
       }
