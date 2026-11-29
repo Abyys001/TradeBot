@@ -99,6 +99,15 @@ class PublicStream:
     def endpoint(self, *, symbol: str, interval: str, market: MarketType) -> str:
         return self.url
 
+    def acknowledges(self, message: dict) -> bool:
+        """True when ``message`` is the venue confirming the subscription.
+
+        A pair nobody has traded this minute gets the acknowledgement and then
+        nothing, so without this a quiet market looked exactly like a venue that
+        connected and went mute — and was dropped every first-frame timeout.
+        """
+        return False
+
     def parse(self, message: dict, *, symbol: str) -> BarUpdate | None:
         """A bar from one frame, or None for anything else (acks, heartbeats)."""
         raise NotImplementedError
@@ -131,17 +140,26 @@ class PublicStream:
             if frame is not None:
                 await socket.send(json.dumps(frame))
 
-            delivered = False
+            # Proof the venue is answering this subscription: a bar, or its own
+            # acknowledgement. Until then the short first-frame wait applies.
+            answered = False
             while True:
-                patience = IDLE_TIMEOUT if delivered else FIRST_FRAME_TIMEOUT
-                raw = await asyncio.wait_for(socket.recv(), timeout=patience)
+                patience = IDLE_TIMEOUT if answered else FIRST_FRAME_TIMEOUT
+                try:
+                    raw = await asyncio.wait_for(socket.recv(), timeout=patience)
+                except TimeoutError:
+                    # A bare TimeoutError logs as an empty reason.
+                    raise TimeoutError(f"no frame for {patience:.0f}s") from None
                 try:
                     message = json.loads(raw)
                 except (TypeError, ValueError):
                     continue
+                if not answered and isinstance(message, dict) and self.acknowledges(message):
+                    answered = True
+                    continue
                 update = self.parse(message, symbol=symbol)
                 if update is not None:
-                    delivered = True
+                    answered = True
                     yield update
         finally:
             keepalive.cancel()
@@ -236,6 +254,9 @@ class HyperliquidPublicStream(PublicStream):
         if sep:
             base = f"{dex.lower()}:{coin}"
         return hyperliquid_coin(symbol, cache.get(HL_NAMES_KEY) or {}) or base
+
+    def acknowledges(self, message):
+        return message.get("channel") == "subscriptionResponse"
 
     def subscription(self, *, symbol, interval, market):
         return {

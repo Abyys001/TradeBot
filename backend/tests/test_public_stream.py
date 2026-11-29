@@ -244,3 +244,64 @@ async def test_nothing_streamable_says_so_immediately():
     first = await anext(agen)
     await agen.aclose()
     assert isinstance(first, StreamDown)
+
+
+class _QuietSocket:
+    """A venue that acknowledges the subscription and then sends nothing.
+
+    What Hyperliquid does for a HIP-3 coin nobody traded this minute
+    (``xyz:SILVER`` on a Sunday): measured on production, 2026-11-29.
+    """
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+
+    async def send(self, _):
+        return None
+
+    async def recv(self):
+        if self.frames:
+            return self.frames.pop(0)
+        await asyncio.Event().wait()
+
+    async def ping(self):
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(None)
+        return fut
+
+    async def close(self):
+        return None
+
+
+async def _first_failure(monkeypatch, frames):
+    from apps.exchanges import public_stream
+
+    async def connect(url, **_):
+        return _QuietSocket(frames)
+
+    monkeypatch.setattr(public_stream.websockets, "connect", connect)
+    monkeypatch.setattr(public_stream, "FIRST_FRAME_TIMEOUT", 0.05)
+    monkeypatch.setattr(public_stream, "IDLE_TIMEOUT", 0.3)
+    stream = public_stream.HyperliquidPublicStream()
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(TimeoutError) as caught:
+        async for _ in stream.bars(symbol="XYZ:SILVERUSDC", interval="1m",
+                                   market=MarketType.FUTURES):
+            pass
+    return asyncio.get_running_loop().time() - started, str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_an_acknowledged_quiet_market_gets_the_idle_window(monkeypatch):
+    ack = '{"channel":"subscriptionResponse","data":{"method":"subscribe"}}'
+    waited, reason = await _first_failure(monkeypatch, [ack])
+    # Not dropped at the first-frame wait: the venue answered, nobody traded.
+    assert waited >= 0.3
+    assert reason == "no frame for 0s"  # formatted, never an empty reason
+
+
+@pytest.mark.asyncio
+async def test_a_mute_venue_is_still_dropped_at_the_first_frame_wait(monkeypatch):
+    waited, reason = await _first_failure(monkeypatch, [])
+    assert waited < 0.3
+    assert reason.startswith("no frame for")
